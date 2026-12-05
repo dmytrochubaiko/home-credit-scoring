@@ -1,0 +1,7 @@
+{
+  "margin_rate": 0.18,
+  "lgd_rate": 0.7,
+  "grade_a_max": 0.0465,
+  "grade_b_max": 0.1085,
+  "reject_cutoff": 0.155
+}
