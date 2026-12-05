@@ -169,3 +169,47 @@ class ClientRequest(BaseModel):
     data: Union[ClientApplication, List[ClientApplication]] = Field(
         ..., description="Single client application or list of client applications"
     )
+
+
+class PredictionItem(BaseModel):
+  SK_ID_CURR: int = Field(..., description="Client loan application ID")
+  probability: float = Field(..., description="Default probability [0.0 - 1.0]")
+  risk_grade: str = Field(
+      ...,
+      description=(
+          "Assigned risk tier (A_Low_Risk, B_Medium_Risk, C_High_Risk,"
+          " D_Reject)"
+      ),
+  )
+  lgbm_prob: float = Field(..., description="LightGBM ensemble probability")
+  xgb_prob: float = Field(..., description="XGBoost ensemble probability")
+  top_risk_factors: List[str] = Field(
+      default_factory=list,
+      description="Top-3 risk factors increasing default probability (SHAP)",
+  )
+
+
+class PredictionResponse(BaseModel):
+    status: Literal["success"] = "success"
+    prediction: Union[PredictionItem, List[PredictionItem]]
+
+
+class BatchTaskResponse(BaseModel):
+    status: Literal["queued", "processing"] = "queued"
+    task_id: str
+    total_records: int
+    created_at: str
+    check_status_url: str
+
+
+class TaskStatusResponse(BaseModel):
+    task_id: str
+    status: Literal["queued", "processing", "completed", "failed"]
+    total_records: int
+    processed_records: Optional[int] = None
+    created_at: str
+    completed_at: Optional[str] = None
+    error: Optional[str] = None
+    results: Optional[List[PredictionItem]] = None
+
+
