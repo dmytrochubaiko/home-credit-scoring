@@ -6,13 +6,46 @@ import pandas as pd
 from pathlib import Path
 from pydantic import ValidationError
 
-ROOT_DIR = Path(r"D:\Pynhon\JP\home_credict_risk")
-sys.path.insert(0, str(ROOT_DIR))
+ROOT_DIR = Path(__file__).resolve().parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
-from Production.app import app, MODEL_PATH, STORE_PATH, predict_credit
+from Production.app import app, BASELINE_PATH, MODEL_PATH, STORE_PATH, predict_credit
+from Production.drift import DriftMonitor
 from Production.predict import CreditScoringService
 from Production.feature_store import FeatureStore
 from Production.schemas import ClientApplication, ClientRequest
+
+
+def _load_sample_clients(valid_ids: list[int]) -> tuple[dict, dict]:
+    """Load two client payloads from raw CSV if available, else from Data/ parquet."""
+    csv_candidates = [
+        ROOT_DIR / "Data" / "application_test.csv",
+        ROOT_DIR.parent / "Датасети" / "Credit_Risk_Data" / "application_test.csv",
+        ROOT_DIR / "Credit_Risk_Data" / "application_test.csv",
+    ]
+    csv_path = next((p for p in csv_candidates if p.exists()), None)
+
+    if csv_path is not None:
+        print(f"\n[Step 2] Reading real client data from {csv_path}...", flush=True)
+        app_test = pd.read_csv(csv_path, nrows=50)
+        c1 = {k: v for k, v in app_test[app_test["SK_ID_CURR"] == valid_ids[0]].iloc[0].to_dict().items() if pd.notna(v)}
+        c2 = {k: v for k, v in app_test[app_test["SK_ID_CURR"] == valid_ids[1]].iloc[0].to_dict().items() if pd.notna(v)}
+        return c1, c2
+
+    data_dir = ROOT_DIR / "Data" if (ROOT_DIR / "Data" / "X_test_full.parquet").exists() else ROOT_DIR
+    print(f"\n[Step 2] Reading real client data from {data_dir / 'X_test_full.parquet'}...", flush=True)
+    x_test = pd.read_parquet(data_dir / "X_test_full.parquet")
+    test_id = pd.read_parquet(data_dir / "test_id.parquet")["SK_ID_CURR"]
+    x_test = x_test.copy()
+    x_test["SK_ID_CURR"] = test_id.values
+
+    allowed_fields = set(ClientApplication.model_fields.keys())
+    c1_row = x_test[x_test["SK_ID_CURR"] == valid_ids[0]].iloc[0].to_dict()
+    c2_row = x_test[x_test["SK_ID_CURR"] == valid_ids[1]].iloc[0].to_dict()
+    c1 = {k: v for k, v in c1_row.items() if k in allowed_fields and pd.notna(v)}
+    c2 = {k: v for k, v in c2_row.items() if k in allowed_fields and pd.notna(v)}
+    return c1, c2
 
 def run_verification():
     t_total = time.time()
@@ -25,6 +58,7 @@ def run_verification():
     t0 = time.time()
     app.state.scoring_service = CreditScoringService(MODEL_PATH)
     app.state.feature_store = FeatureStore(STORE_PATH)
+    app.state.drift_monitor = DriftMonitor(BASELINE_PATH)
     print(f"-> SUCCESS: Scoring Service & FeatureStore loaded in {time.time()-t0:.2f}s!")
     print(f"-> FeatureStore records: {len(app.state.feature_store.feature_store)} rows")
     print(f"-> LightGBM folds: {len(app.state.scoring_service.lgbm_folds)}")
@@ -32,15 +66,9 @@ def run_verification():
     print(f"-> Meta Model: {type(app.state.scoring_service.meta_model).__name__}")
 
     # 2. Prepare client data
-    print("\n[Step 2] Reading real client data from application_test.csv...", flush=True)
     valid_ids = app.state.feature_store.feature_store["SK_ID_CURR"].head(5).tolist()
     print(f"-> Using SK_ID_CURR from FeatureStore: {valid_ids[:3]}")
-
-    data_path = ROOT_DIR.parent / "Датасети" / "Credit_Risk_Data"
-    app_test = pd.read_csv(data_path / "application_test.csv", nrows=50)
-
-    client_1_raw = {k: v for k, v in app_test[app_test["SK_ID_CURR"] == valid_ids[0]].iloc[0].to_dict().items() if pd.notna(v)}
-    client_2_raw = {k: v for k, v in app_test[app_test["SK_ID_CURR"] == valid_ids[1]].iloc[0].to_dict().items() if pd.notna(v)}
+    client_1_raw, client_2_raw = _load_sample_clients(valid_ids)
 
     client_1 = ClientApplication(**client_1_raw)
     client_2 = ClientApplication(**client_2_raw)

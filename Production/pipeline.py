@@ -1,24 +1,73 @@
 import numpy as np
 import pandas as pd
-from sklearn.base import BaseEstimator, TransformerMixin
-def fillna_col (df):
+from sklearn.base import BaseEstimator, OneToOneFeatureMixin, TransformerMixin
+
+
+def fillna_col(df):
     return df.fillna(0)
-    
+
+
 def to_category(df):
     return df.astype("category")
-    
+
+
 def fillna_category(df):
     return df.fillna("None")
-    
+
+
 def car_age(df):
     return df.fillna(-1)
-    
+
+
 def fix_day_employed(df):
     df = df.copy()
     if "DAYS_EMPLOYED" in df.columns:
         df["DE_ANOM"] = (df["DAYS_EMPLOYED"] == 365243).astype(int)
         df["DAYS_EMPLOYED"] = df["DAYS_EMPLOYED"].replace({365243: np.nan})
     return df
+
+
+class CategoryAligner(OneToOneFeatureMixin, BaseEstimator, TransformerMixin):
+    """Align categorical columns to the training CategoricalDtype schema.
+
+    Learns sorted non-null category values per column during fit(). During
+    transform(), keeps missing values as NaN and maps any unseen category
+    to NaN so tree-based models (LightGBM / XGBoost) route them via their
+    learned missing-value branch without raising unseen-category errors.
+    """
+
+    def fit(self, X, y=None):
+        df = pd.DataFrame(X)
+        self.feature_names_in_ = np.asarray(df.columns, dtype=object)
+        self.n_features_in_ = df.shape[1]
+        self.categories_ = {}
+        for col in df.columns:
+            non_null = df[col].dropna().astype(str)
+            unique_cats = pd.Index(sorted(non_null.unique()), dtype="object")
+            self.categories_[col] = pd.CategoricalDtype(
+                categories=unique_cats, ordered=False
+            )
+        return self
+
+    def transform(self, X):
+        df = pd.DataFrame(X).copy()
+        for col, cat_dtype in self.categories_.items():
+            if col not in df.columns:
+                df[col] = pd.Series(
+                    pd.Categorical([np.nan] * len(df), dtype=cat_dtype),
+                    index=df.index,
+                )
+            else:
+                series_obj = pd.Series(np.nan, index=df.index, dtype=object)
+                valid_mask = ~df[col].isna()
+                if valid_mask.any():
+                    series_obj.loc[valid_mask] = df.loc[valid_mask, col].astype(str)
+                # Mask unseen values to NaN before Categorical construction to avoid Pandas4Warning
+                series_obj = series_obj.where(
+                    series_obj.isin(cat_dtype.categories), np.nan
+                )
+                df[col] = pd.Categorical(series_obj, dtype=cat_dtype)
+        return df
 
 class CustomFeatureBuilder(BaseEstimator, TransformerMixin):
     def __init__(self, ext_cols=None, fallback_value=0.5):

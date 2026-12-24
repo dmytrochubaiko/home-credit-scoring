@@ -27,12 +27,11 @@ if str(ROOT_DIR) not in sys.path:
 
 # Strictly import custom transformers from Production.pipeline for clean serialization
 from Production.pipeline import (
+    CategoryAligner,
     CustomFeatureBuilder,
     car_age,
-    fillna_category,
     fillna_col,
     fix_day_employed,
-    to_category,
 )
 
 set_config(transform_output="pandas")
@@ -61,11 +60,16 @@ def evaluate_banking_metrics(
 
 
 def main():
-  print("Loading data for training...", flush=True)
-  X_train_full = pd.read_parquet(ROOT_DIR / "X_train_full.parquet")
-  y_train = pd.read_parquet(ROOT_DIR / "y_train.parquet")["TARGET"]
-  X_test_full = pd.read_parquet(ROOT_DIR / "X_test_full.parquet")
-  test_id = pd.read_parquet(ROOT_DIR / "test_id.parquet")["SK_ID_CURR"]
+  data_dir = (
+      ROOT_DIR / "Data"
+      if (ROOT_DIR / "Data" / "X_train_full.parquet").exists()
+      else ROOT_DIR
+  )
+  print(f"Loading data for training from {data_dir}...", flush=True)
+  X_train_full = pd.read_parquet(data_dir / "X_train_full.parquet")
+  y_train = pd.read_parquet(data_dir / "y_train.parquet")["TARGET"]
+  X_test_full = pd.read_parquet(data_dir / "X_test_full.parquet")
+  test_id = pd.read_parquet(data_dir / "test_id.parquet")["SK_ID_CURR"]
   print(
       f"X_train_full shape: {X_train_full.shape}, X_test_full shape:"
       f" {X_test_full.shape}",
@@ -82,28 +86,28 @@ def main():
   ]
   custom_fill_na_cols = pcb_cols + bereua_cols
 
-  cat_cols = set(
+  cat_cols_list = sorted(
       X_train_full.select_dtypes(
           include=["string", "object", "category"]
       ).columns
   )
-  cat_cols_list = list(cat_cols)
 
   num_zero_transform = FunctionTransformer(fillna_col)
-  cat_with_na = Pipeline([
-      ("fill_na", FunctionTransformer(fillna_category)),
-      ("to_category", FunctionTransformer(to_category)),
-  ])
+  cat_aligner = CategoryAligner()
   fill_car_age = FunctionTransformer(car_age)
   fix_de = FunctionTransformer(fix_day_employed)
 
   te_cols = ["OCCUPATION_TYPE", "ORGANIZATION_TYPE"]
-  target_encoder_step = TargetEncoder(smoothing=10.0)
+  target_encoder_step = TargetEncoder(
+      smoothing=10.0,
+      handle_missing="value",
+      handle_unknown="value",
+  )
 
   preprocessor = ColumnTransformer(
       transformers=[
           ("tar_encd_col", target_encoder_step, te_cols),
-          ("cat_col", cat_with_na, cat_cols_list),
+          ("cat_col", cat_aligner, cat_cols_list),
           ("custom_col", num_zero_transform, custom_fill_na_cols),
       ],
       remainder="passthrough",

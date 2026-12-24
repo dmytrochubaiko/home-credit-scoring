@@ -11,3 +11,4 @@ xgboost==3.4.1
 joblib==1.5.3
 pyarrow==26.0.1
 optuna==4.9.0
+shap==0.54.1

@@ -7,13 +7,15 @@ import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 
 ROOT_DIR = Path(__file__).resolve().parent
+OUTPUT_DATA_DIR = ROOT_DIR / "Data"
 DATA_CANDIDATES = [
-    ROOT_DIR / "Data",
+    OUTPUT_DATA_DIR,
     ROOT_DIR.parent / "Датасети" / "Credit_Risk_Data",
-    ROOT_DIR / "Credit_Risk_Data"
+    ROOT_DIR / "Credit_Risk_Data",
 ]
-DATA_PATH = next((p for p in DATA_CANDIDATES if p.exists() and (p / "application_train.csv").exists()), ROOT_DIR / "Data")
-print(f"Using DATA_PATH: {DATA_PATH}")
+DATA_PATH = next((p for p in DATA_CANDIDATES if p.exists() and (p / "application_train.csv").exists()), OUTPUT_DATA_DIR)
+print(f"Using raw DATA_PATH: {DATA_PATH}")
+print(f"Prepared parquet OUTPUT_DATA_DIR: {OUTPUT_DATA_DIR}")
 
 
 class BureauBalanceFeature(BaseEstimator, TransformerMixin):
@@ -258,17 +260,18 @@ def main():
     print(f"FeatureStore saved. Rows: 500.")
 
     print("Saving train and test parquet files...")
+    OUTPUT_DATA_DIR.mkdir(parents=True, exist_ok=True)
     X_train_full = X_train_full.drop(columns=["SK_ID_CURR"])
     test_id = X_test_full.pop('SK_ID_CURR')
 
-    X_train_full.to_parquet(ROOT_DIR / 'X_train_full.parquet', index=False)
-    print("X_train_full.parquet saved.")
-    X_test_full.to_parquet(ROOT_DIR / 'X_test_full.parquet', index=False)
-    print("X_test_full.parquet saved.")
-    y_train.to_frame().to_parquet(ROOT_DIR / 'y_train.parquet', index=False)
-    print("y_train.parquet saved.")
-    test_id.to_frame().to_parquet(ROOT_DIR / 'test_id.parquet', index=False)
-    print("test_id.parquet saved.")
+    X_train_full.to_parquet(OUTPUT_DATA_DIR / 'X_train_full.parquet', index=False)
+    print(f"X_train_full.parquet saved to {OUTPUT_DATA_DIR}.")
+    X_test_full.to_parquet(OUTPUT_DATA_DIR / 'X_test_full.parquet', index=False)
+    print(f"X_test_full.parquet saved to {OUTPUT_DATA_DIR}.")
+    y_train.to_frame().to_parquet(OUTPUT_DATA_DIR / 'y_train.parquet', index=False)
+    print(f"y_train.parquet saved to {OUTPUT_DATA_DIR}.")
+    test_id.to_frame().to_parquet(OUTPUT_DATA_DIR / 'test_id.parquet', index=False)
+    print(f"test_id.parquet saved to {OUTPUT_DATA_DIR}.")
     print("Data preparation complete successfully!")
 
 

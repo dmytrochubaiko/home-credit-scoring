@@ -14,6 +14,7 @@ warnings.filterwarnings("ignore", category=UserWarning, module="shap")
 set_config(transform_output="pandas")
 
 from Production.pipeline import (
+    CategoryAligner,
     CustomFeatureBuilder,
     car_age,
     fillna_category,
@@ -21,6 +22,25 @@ from Production.pipeline import (
     fix_day_employed,
     to_category,
 )
+
+DEFAULT_CAT_COLS = frozenset({
+    "NAME_CONTRACT_TYPE",
+    "CODE_GENDER",
+    "FLAG_OWN_CAR",
+    "FLAG_OWN_REALTY",
+    "NAME_TYPE_SUITE",
+    "NAME_INCOME_TYPE",
+    "NAME_EDUCATION_TYPE",
+    "NAME_FAMILY_STATUS",
+    "NAME_HOUSING_TYPE",
+    "OCCUPATION_TYPE",
+    "WEEKDAY_APPR_PROCESS_START",
+    "ORGANIZATION_TYPE",
+    "FONDKAPREMONT_MODE",
+    "HOUSETYPE_MODE",
+    "WALLSMATERIAL_MODE",
+    "EMERGENCYSTATE_MODE",
+})
 
 REASON_CODE_MAP = {
     "EXT_SOURCE_1": "Low External Credit Score (Bureau 1)",
@@ -70,30 +90,38 @@ class CreditScoringService:
     else:
       self.preprocessor = None
       estimator = first_lgbm_fold
+    self.cat_cols = self._extract_categorical_columns()
     self.explainer = shap.TreeExplainer(estimator)
+
+  def _extract_categorical_columns(self) -> set[str]:
+    """Derive categorical feature names from the fitted preprocessor."""
+    if self.preprocessor is None:
+      return set(DEFAULT_CAT_COLS)
+
+    col_transformer = None
+    if hasattr(self.preprocessor, "named_steps"):
+      col_transformer = self.preprocessor.named_steps.get("prep")
+    elif hasattr(self.preprocessor, "transformers_"):
+      col_transformer = self.preprocessor
+
+    if col_transformer is None or not hasattr(col_transformer, "transformers_"):
+      return set(DEFAULT_CAT_COLS)
+
+    discovered = set()
+    for name, trans, cols in col_transformer.transformers_:
+      if name in ("cat_col", "tar_encd_col") or isinstance(
+          trans, CategoryAligner
+      ):
+        if isinstance(cols, (list, tuple, set, pd.Index)):
+          discovered.update(c for c in cols if isinstance(c, str))
+    return discovered or set(DEFAULT_CAT_COLS)
 
   def sanitize_dtypes(self, df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
-    cat_cols = {
-        "NAME_CONTRACT_TYPE",
-        "CODE_GENDER",
-        "FLAG_OWN_CAR",
-        "FLAG_OWN_REALTY",
-        "NAME_TYPE_SUITE",
-        "NAME_INCOME_TYPE",
-        "NAME_EDUCATION_TYPE",
-        "NAME_FAMILY_STATUS",
-        "NAME_HOUSING_TYPE",
-        "OCCUPATION_TYPE",
-        "WEEKDAY_APPR_PROCESS_START",
-        "ORGANIZATION_TYPE",
-        "FONDKAPREMONT_MODE",
-        "HOUSETYPE_MODE",
-        "WALLSMATERIAL_MODE",
-        "EMERGENCYSTATE_MODE",
-    }
     for col in df.columns:
-      if col not in cat_cols and df[col].dtype == object:
+      if col not in self.cat_cols and (
+          df[col].dtype == object or pd.api.types.is_string_dtype(df[col])
+      ):
         df[col] = pd.to_numeric(df[col], errors="coerce")
     return df
 

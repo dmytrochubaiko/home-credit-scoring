@@ -1,10 +1,27 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Python / caches
 __pycache__/
 *.py[cod]
 *$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Jupyter
 .ipynb_checkpoints/
+
+# Data & outputs
 *.csv
 *.parquet
 !FeatureStore/*.parquet
 Data/
+
+# Environments & secrets
 .env
+.env.*
 venv/
+.venv/
